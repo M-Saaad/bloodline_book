@@ -3,6 +3,12 @@ import {
   setAnimalPhotoStoragePath,
   uploadGoatPhotoBlob,
 } from '@/lib/db/goat-photo';
+import {
+  isPermissionOrRlsError,
+  serializeGoatPhotoUpload,
+  uploadPhotoAfterHerdQueue,
+} from '@/lib/domain/goat-photo-upload-gate';
+import { powersync } from '@/lib/powersync/system';
 
 const DB_NAME = 'bloodline-goat-photos';
 const STORE = 'pending';
@@ -13,6 +19,8 @@ export type PendingGoatPhoto = {
   farmId: string;
   localUri: string;
   failMessage: string | null;
+  attempts: number;
+  permissionError: boolean;
 };
 
 type StoredPendingGoatPhoto = {
@@ -20,6 +28,8 @@ type StoredPendingGoatPhoto = {
   farmId: string;
   blob: Blob;
   failMessage: string | null;
+  attempts?: number;
+  permissionError?: boolean;
 };
 
 function openDb(): Promise<IDBDatabase> {
@@ -77,11 +87,14 @@ async function writeRow(row: StoredPendingGoatPhoto): Promise<void> {
 }
 
 function toPending(row: StoredPendingGoatPhoto): PendingGoatPhoto {
+  const attempts = typeof row.attempts === 'number' ? row.attempts : row.failMessage ? 1 : 0;
   return {
     animalId: row.animalId,
     farmId: row.farmId,
     localUri: URL.createObjectURL(row.blob),
     failMessage: row.failMessage,
+    attempts,
+    permissionError: row.permissionError === true,
   };
 }
 
@@ -135,38 +148,73 @@ export async function queueGoatPhotoUpload(input: {
     farmId: input.farmId,
     blob,
     failMessage: null,
+    attempts: 0,
+    permissionError: false,
   });
   if (input.online) {
-    try {
-      await tryUploadPendingGoatPhoto(input.animalId);
-    } catch {
-      // Photo is in IndexedDB. The kid page offers retry.
-    }
+    void tryUploadPendingGoatPhoto(input.animalId).catch(() => undefined);
   }
 }
 
-export async function tryUploadPendingGoatPhoto(animalId: string): Promise<void> {
+async function readHerdUploadCount(): Promise<number> {
+  try {
+    const stats = await powersync.getUploadQueueStats();
+    return stats.count;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+async function uploadPendingGoatPhotoNow(animalId: string): Promise<void> {
   const row = await readRow(animalId);
   if (!row) {
     return;
   }
-  try {
-    await assertFarmWriteAllowed(row.farmId);
-    const bytes = await row.blob.arrayBuffer();
-    const storagePath = await uploadGoatPhotoBlob({
-      animalId: row.animalId,
-      bytes,
-      mime: 'image/jpeg',
-      ext: 'jpg',
-    });
-    await setAnimalPhotoStoragePath(row.animalId, storagePath);
-    await clearPendingGoatPhoto(animalId);
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'Photo could not be uploaded.';
-    await writeRow({ ...row, failMessage: message });
-    throw error;
+  const outcome = await uploadPhotoAfterHerdQueue({
+    readQueueCount: readHerdUploadCount,
+    upload: async () => {
+      const current = await readRow(animalId);
+      if (!current) {
+        return;
+      }
+      await assertFarmWriteAllowed(current.farmId);
+      const bytes = await current.blob.arrayBuffer();
+      const storagePath = await uploadGoatPhotoBlob({
+        animalId: current.animalId,
+        bytes,
+        mime: 'image/jpeg',
+        ext: 'jpg',
+      });
+      await setAnimalPhotoStoragePath(current.animalId, storagePath);
+      await clearPendingGoatPhoto(animalId);
+    },
+  });
+  if (outcome === 'pending') {
+    return;
   }
+}
+
+export async function tryUploadPendingGoatPhoto(animalId: string): Promise<void> {
+  return serializeGoatPhotoUpload(animalId, async () => {
+    try {
+      await uploadPendingGoatPhotoNow(animalId);
+    } catch (error) {
+      const row = await readRow(animalId);
+      if (!row) {
+        throw error;
+      }
+      const message =
+        error instanceof Error ? error.message : 'Photo could not be uploaded.';
+      const attempts = (typeof row.attempts === 'number' ? row.attempts : 0) + 1;
+      await writeRow({
+        ...row,
+        failMessage: message,
+        attempts,
+        permissionError: isPermissionOrRlsError(error),
+      });
+      throw error;
+    }
+  });
 }
 
 export async function flushPendingGoatPhotoUploads(): Promise<void> {

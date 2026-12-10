@@ -1,15 +1,16 @@
+import { useNetworkState } from 'expo-network';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { Button } from '@/components/ui/Button';
 import { FormMessage } from '@/components/ui/FormMessage';
+import { shouldShowPhotoUploadFailure } from '@/lib/domain/goat-photo-upload-gate';
+import { deviceHasSignal } from '@/lib/domain/sync-badge';
 import {
   getPendingGoatPhoto,
   tryUploadPendingGoatPhoto,
   type PendingGoatPhoto,
 } from '@/lib/storage/pending-goat-photos';
-import { useNetworkState } from 'expo-network';
-import { deviceHasSignal } from '@/lib/domain/sync-badge';
 
 type GoatPhotoUploadNoticeProps = {
   animalId: string;
@@ -34,7 +35,15 @@ export function GoatPhotoUploadNotice({
     void refresh();
   }, [photoStoragePath, refresh]);
 
-  if (photoStoragePath || !pending?.failMessage) {
+  const showFailure =
+    !photoStoragePath &&
+    pending != null &&
+    shouldShowPhotoUploadFailure({
+      attempts: pending.attempts,
+      permissionError: pending.permissionError,
+    });
+
+  if (!showFailure) {
     return null;
   }
 
