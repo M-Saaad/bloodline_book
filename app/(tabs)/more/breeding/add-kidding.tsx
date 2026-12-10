@@ -28,7 +28,10 @@ import {
 } from '@/lib/domain/fast-kidding';
 import { pastTagSearchHint } from '@/lib/domain/tag-history';
 import { deviceHasSignal } from '@/lib/domain/sync-badge';
-import { queueGoatPhotoUpload } from '@/lib/storage/pending-goat-photos';
+import {
+  clearPendingGoatPhotos,
+  queueGoatPhotoUpload,
+} from '@/lib/storage/pending-goat-photos';
 import { animalDisplayLabel } from '@/lib/ui/animal-labels';
 import { useFarm } from '@/providers/FarmProvider';
 
@@ -89,6 +92,7 @@ export default function AddKiddingScreen() {
   const [damTagWarning, setDamTagWarning] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [photoNotice, setPhotoNotice] = useState('');
   const network = useNetworkState();
   const online = deviceHasSignal(network) !== false;
   const [saved, setSaved] = useState<FastKiddingResult | null>(null);
@@ -193,6 +197,7 @@ export default function AddKiddingScreen() {
       return;
     }
     setErrorMessage('');
+    setPhotoNotice('');
     const prepared = prepareFastKidding({ damId: dam.id, kidDate, kids });
     if (!prepared.ok) {
       setErrorMessage(prepared.message);
@@ -210,17 +215,27 @@ export default function AddKiddingScreen() {
         damLabel,
         damNewFarmTag: damNewFarmTag.trim() ? damNewFarmTag : null,
       });
+      let photoSaveFailed = false;
       for (let index = 0; index < kids.length; index += 1) {
         const photoUri = kids[index]?.photoUri;
         const kidId = result.kidIds[index];
         if (photoUri && kidId) {
-          void queueGoatPhotoUpload({
-            farmId: activeFarm.id,
-            animalId: kidId,
-            localUri: photoUri,
-            online,
-          });
+          try {
+            await queueGoatPhotoUpload({
+              farmId: activeFarm.id,
+              animalId: kidId,
+              localUri: photoUri,
+              online,
+            });
+          } catch {
+            photoSaveFailed = true;
+          }
         }
+      }
+      if (photoSaveFailed) {
+        setPhotoNotice(
+          "Kidding saved. Photo not saved, add it from the kid's page.",
+        );
       }
       setSaved(result);
       setUndoOpen(true);
@@ -238,9 +253,12 @@ export default function AddKiddingScreen() {
     setErrorMessage('');
     setSaving(true);
     try {
+      const kidIds = saved.kidIds;
       await undoSavedFastKidding(saved.kiddingId);
+      await clearPendingGoatPhotos(kidIds);
       setSaved(null);
       setUndoOpen(false);
+      setPhotoNotice('');
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not undo kidding.');
     } finally {
@@ -282,6 +300,7 @@ export default function AddKiddingScreen() {
           )
         }>
         <FormMessage message={errorMessage} tone="error" />
+        <FormMessage message={photoNotice} tone="warning" />
 
         {saved ? (
           <View className="mb-4 rounded-[22px] bg-[#ddf0e4] px-4 py-4">
