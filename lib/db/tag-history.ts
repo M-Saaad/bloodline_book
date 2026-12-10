@@ -347,6 +347,62 @@ export async function deleteAnimalTagHistoryInTx(
   await db.execute('DELETE FROM tag_history WHERE animal_id = ?', [animalId]);
 }
 
+export async function applyAnimalTagInTx(
+  tx: Sql,
+  input: {
+    farmId: string;
+    animalId: string;
+    action: TagChangeAction;
+    kind: TagKind;
+    value?: string | null;
+    note?: string | null;
+    today: string;
+    createdBy: string | null;
+  },
+): Promise<void> {
+  if (!(await tagHistoryTableReady(tx))) {
+    throw new Error(TAG_HISTORY_UNAVAILABLE);
+  }
+  const row = await tx.getOptional<Record<string, unknown>>(
+    'SELECT * FROM animals WHERE id = ?',
+    [input.animalId],
+  );
+  if (!row) {
+    throw new Error('Animal not found.');
+  }
+  if (String(row.farm_id) !== input.farmId) {
+    throw new Error(ANIMAL_NOT_ON_FARM);
+  }
+  const fields: AnimalTagFields = {
+    tagNumber: row.tag_number != null ? String(row.tag_number) : null,
+    officialId: row.official_id != null ? String(row.official_id) : null,
+    tattoo: row.tattoo != null ? String(row.tattoo) : null,
+  };
+  const plan = await planAgainstHerd(tx, {
+    action: input.action,
+    kind: input.kind,
+    animalId: input.animalId,
+    farmId: input.farmId,
+    currentValue: fieldValue(fields, input.kind),
+    nextValue: input.value ?? null,
+    note: input.note ?? null,
+    today: input.today,
+  });
+  if (!plan.ok) {
+    throw new Error(plan.message);
+  }
+  await writePlan(tx, plan, {
+    farmId: input.farmId,
+    animalId: input.animalId,
+    createdBy: input.createdBy,
+    today: input.today,
+  });
+  await tx.execute(
+    `UPDATE animals SET ${plan.column} = ?, updated_at = ? WHERE id = ?`,
+    [plan.nextValue, dbNow(), input.animalId],
+  );
+}
+
 export async function changeAnimalTag(
   farmId: string,
   animalId: string,
@@ -368,47 +424,16 @@ export async function changeAnimalTag(
   }
   await assertFarmWriteAllowed(String(animalFarm.farm_id));
   await powersync.writeTransaction(async (tx) => {
-    if (!(await tagHistoryTableReady(tx))) {
-      throw new Error(TAG_HISTORY_UNAVAILABLE);
-    }
-    const row = await tx.getOptional<Record<string, unknown>>(
-      'SELECT * FROM animals WHERE id = ?',
-      [animalId],
-    );
-    if (!row) {
-      throw new Error('Animal not found.');
-    }
-    if (String(row.farm_id) !== farmId) {
-      throw new Error(ANIMAL_NOT_ON_FARM);
-    }
-    const fields: AnimalTagFields = {
-      tagNumber: row.tag_number != null ? String(row.tag_number) : null,
-      officialId: row.official_id != null ? String(row.official_id) : null,
-      tattoo: row.tattoo != null ? String(row.tattoo) : null,
-    };
-    const plan = await planAgainstHerd(tx, {
+    await applyAnimalTagInTx(tx, {
+      farmId,
+      animalId,
       action: input.action,
       kind: input.kind,
-      animalId,
-      farmId: String(row.farm_id),
-      currentValue: fieldValue(fields, input.kind),
-      nextValue: input.value ?? null,
+      value: input.value ?? null,
       note: input.note ?? null,
       today,
-    });
-    if (!plan.ok) {
-      throw new Error(plan.message);
-    }
-    await writePlan(tx, plan, {
-      farmId: String(row.farm_id),
-      animalId,
       createdBy,
-      today,
     });
-    await tx.execute(
-      `UPDATE animals SET ${plan.column} = ?, updated_at = ? WHERE id = ?`,
-      [plan.nextValue, dbNow(), animalId],
-    );
   });
 }
 

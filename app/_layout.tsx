@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 import '../global.css';
 
+import { GoatPhotoUploadRunner } from '@/components/livestock/GoatPhotoUploadRunner';
 import { WebStoragePersistOnStandalone } from '@/components/pilot/WebStoragePersistOnStandalone';
 import { WebTextZoom } from '@/components/WebTextZoom';
 import { WebUploadQueueWarning } from '@/components/WebUploadQueueWarning';
@@ -85,6 +86,7 @@ export default function RootLayout() {
           <SplashGate />
           <ConfirmDialogHost />
           <WebUploadQueueWarning />
+          <GoatPhotoUploadRunner />
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="choose-text-size" />

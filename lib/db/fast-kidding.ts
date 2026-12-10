@@ -3,7 +3,8 @@ import * as Crypto from 'expo-crypto';
 import type { Transaction } from '@powersync/common';
 
 import { dbNow } from '@/lib/db/now';
-import { currentUserId } from '@/lib/db/tag-history';
+import { applyAnimalTagInTx, currentUserId } from '@/lib/db/tag-history';
+import { normalizeTagValue } from '@/lib/domain/tag-history';
 import {
   applyFastKidding,
   markDoeOpenThisSeason,
@@ -25,6 +26,7 @@ export async function saveFastKidding(
     weaningDays?: number | null;
     weightUnit: 'lb' | 'kg';
     damLabel: string;
+    damNewFarmTag?: string | null;
   },
 ): Promise<FastKiddingResult> {
   const prepared = prepareFastKidding({
@@ -41,8 +43,10 @@ export async function saveFastKidding(
   const createdBy = await currentUserId();
   const now = dbNow();
 
-  return powersync.writeTransaction((tx: Transaction) =>
-    applyFastKidding(tx, {
+  const damNewFarmTag = normalizeTagValue(input.damNewFarmTag);
+
+  return powersync.writeTransaction(async (tx: Transaction) => {
+    const result = await applyFastKidding(tx, {
       farmId,
       damId: input.damId,
       kidDate: input.kidDate,
@@ -54,8 +58,26 @@ export async function saveFastKidding(
       createdBy,
       now,
       newId: () => Crypto.randomUUID(),
-    }),
-  );
+    });
+    if (damNewFarmTag) {
+      const damRow = await tx.getOptional<{ tag_number: string | null }>(
+        'SELECT tag_number FROM animals WHERE id = ?',
+        [input.damId],
+      );
+      const currentTag = normalizeTagValue(damRow?.tag_number);
+      await applyAnimalTagInTx(tx, {
+        farmId,
+        animalId: input.damId,
+        action: currentTag ? 'replace' : 'add',
+        kind: 'farm_tag',
+        value: damNewFarmTag,
+        note: null,
+        today: input.kidDate,
+        createdBy,
+      });
+    }
+    return result;
+  });
 }
 
 export async function undoSavedFastKidding(kiddingId: string): Promise<void> {
