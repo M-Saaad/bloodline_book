@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GoatPhotoThumb } from '@/components/livestock/GoatPhotoThumb';
+import { GoatPhotoUploadNotice } from '@/components/livestock/GoatPhotoUploadNotice';
 import { FarmWriteGate } from '@/components/FarmWriteGate';
 import { useFarmRole } from '@/hooks/useFarmRole';
 import {
@@ -120,13 +122,26 @@ export default function AnimalDetailScreen() {
     id && activeFarm ? [id, activeFarm.id] : [],
   );
 
-  const { data: offspringRows } = useQuery(
-    id && activeFarm
+  const isFemaleDoe = animalRows?.[0]?.sex === 'female';
+  const isMaleBuck = animalRows?.[0]?.sex === 'male';
+
+  const { data: damKidRows } = useQuery(
+    id && activeFarm && isFemaleDoe
       ? `SELECT * FROM animals
-         WHERE farm_id = ? AND (dam_id = ? OR sire_id = ?)
+         WHERE farm_id = ? AND dam_id = ?
+         ORDER BY (birth_order IS NULL), birth_order ASC,
+           COALESCE(date_of_birth, created_at) ASC, created_at ASC`
+      : 'SELECT 1 WHERE 0',
+    id && activeFarm && isFemaleDoe ? [activeFarm.id, id] : [],
+  );
+
+  const { data: offspringRows } = useQuery(
+    id && activeFarm && isMaleBuck
+      ? `SELECT * FROM animals
+         WHERE farm_id = ? AND sire_id = ?
          ORDER BY COALESCE(date_of_birth, created_at) DESC, created_at DESC`
       : 'SELECT 1 WHERE 0',
-    id && activeFarm ? [activeFarm.id, id, id] : [],
+    id && activeFarm && isMaleBuck ? [activeFarm.id, id] : [],
   );
 
   const { data: herdRows } = useQuery(
@@ -424,10 +439,17 @@ export default function AnimalDetailScreen() {
           <Text className="text-[28px] leading-8 text-white">‹</Text>
         </Pressable>
         <View className="flex-row items-center gap-4 mt-3">
-          <View className="w-[68px] h-[68px] rounded-full bg-bloodline-100 items-center justify-center">
-            <Text className="text-[32px] font-extrabold text-bloodline-900">
-              {displayName.trim().charAt(0).toUpperCase() || '?'}
-            </Text>
+          <View className="w-[68px] h-[68px] rounded-full bg-bloodline-100 items-center justify-center overflow-hidden">
+            <GoatPhotoThumb
+              animalId={animal.id}
+              photoStoragePath={animal.photoStoragePath}
+              size={68}
+            />
+            {!animal.photoStoragePath ? (
+              <Text className="text-[32px] font-extrabold text-bloodline-900">
+                {displayName.trim().charAt(0).toUpperCase() || '?'}
+              </Text>
+            ) : null}
           </View>
           <View className="flex-1">
             <Text className="text-[34px] leading-[37px] font-extrabold text-white" numberOfLines={2}>
@@ -453,6 +475,10 @@ export default function AnimalDetailScreen() {
       </View>
 
       <View className="px-5 pt-4 gap-3.5">
+      <GoatPhotoUploadNotice
+        animalId={animal.id}
+        photoStoragePath={animal.photoStoragePath}
+      />
       {withdrawal?.meat || showMilkBanner || (activeBreeding && activeWindow) ? (
         <View className="gap-2.5">
           {withdrawal?.meat ? (
@@ -627,6 +653,39 @@ export default function AnimalDetailScreen() {
           </View>
         )}
       </Card>
+
+      {(damKidRows ?? []).length > 0 ? (
+        <Card>
+          <Text className="text-xl font-extrabold text-ink mb-3">Kids</Text>
+          {(damKidRows ?? []).map((row) => {
+            const kid = mapAnimal(row as Record<string, unknown>);
+            return (
+              <Pressable
+                key={kid.id}
+                onPress={() => router.push(`/(tabs)/livestock/${kid.id}`)}
+                className="min-h-[56px] flex-row items-center gap-3 py-2 border-b border-gray-100">
+                <GoatPhotoThumb
+                  animalId={kid.id}
+                  photoStoragePath={kid.photoStoragePath}
+                  size={52}
+                />
+                <View className="flex-1">
+                  <GoatName animal={kid} />
+                  <Text className="text-gray-500 text-[15px] capitalize">
+                    {[
+                      formatBirthOrder(kid.birthOrder),
+                      kid.sex,
+                      formatLifecycleStage(kid.lifecycleStage),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </Card>
+      ) : null}
 
       {(offspringRows ?? []).length > 0 ? (
         <Card>

@@ -1,8 +1,10 @@
 import { useQuery } from '@powersync/react';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useNetworkState } from 'expo-network';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { GoatPhotoPicker } from '@/components/livestock/GoatPhotoPicker';
 import { HandWriteBlocked } from '@/components/HandWriteBlocked';
 import { Button } from '@/components/ui/Button';
 import { DateField } from '@/components/ui/DateField';
@@ -13,6 +15,7 @@ import { TextInput } from '@/components/ui/TextInput';
 import { usePastTagValues } from '@/hooks/usePastTagValues';
 import { addDaysToIso, formatDisplayDate, todayIso } from '@/lib/dates';
 import { saveFastKidding, undoSavedFastKidding } from '@/lib/db/fast-kidding';
+import { describeCurrentTagConflict } from '@/lib/db/tag-history';
 import { mapAnimal } from '@/lib/db/mappers';
 import { animalMatchesSearch } from '@/lib/domain/animals';
 import {
@@ -24,6 +27,11 @@ import {
   type FastKiddingResult,
 } from '@/lib/domain/fast-kidding';
 import { pastTagSearchHint } from '@/lib/domain/tag-history';
+import { deviceHasSignal } from '@/lib/domain/sync-badge';
+import {
+  clearPendingGoatPhotos,
+  queueGoatPhotoUpload,
+} from '@/lib/storage/pending-goat-photos';
 import { animalDisplayLabel } from '@/lib/ui/animal-labels';
 import { useFarm } from '@/providers/FarmProvider';
 
@@ -31,7 +39,9 @@ function oneParam(value: string | string[] | undefined): string | null {
   return typeof value === 'string' && value ? value : null;
 }
 
-function emptyKid(birthOrder: number): FastKidDraft {
+type FastKidRow = FastKidDraft & { photoUri: string | null };
+
+function emptyKid(birthOrder: number): FastKidRow {
   return {
     sex: null,
     outcome: 'alive',
@@ -39,6 +49,7 @@ function emptyKid(birthOrder: number): FastKidDraft {
     birthWeight: '',
     tagNumber: '',
     birthOrder: String(birthOrder),
+    photoUri: null,
   };
 }
 
@@ -76,9 +87,14 @@ export default function AddKiddingScreen() {
   const [damId, setDamId] = useState<string | null>(prefilledDamId);
   const [query, setQuery] = useState('');
   const [kidDate, setKidDate] = useState(todayIso());
-  const [kids, setKids] = useState<FastKidDraft[]>([emptyKid(1)]);
+  const [kids, setKids] = useState<FastKidRow[]>([emptyKid(1)]);
+  const [damNewFarmTag, setDamNewFarmTag] = useState('');
+  const [damTagWarning, setDamTagWarning] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [photoNotice, setPhotoNotice] = useState('');
+  const network = useNetworkState();
+  const online = deviceHasSignal(network) !== false;
   const [saved, setSaved] = useState<FastKiddingResult | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
 
@@ -148,7 +164,27 @@ export default function AddKiddingScreen() {
   const damLabel = dam ? animalDisplayLabel(dam) : 'Doe';
   const yesterday = addDaysToIso(todayIso(), -1) ?? kidDate;
 
-  function updateKid(index: number, patch: Partial<FastKidDraft>) {
+  useEffect(() => {
+    if (!activeFarm || !dam || !damNewFarmTag.trim()) {
+      setDamTagWarning('');
+      return;
+    }
+    let cancelled = false;
+    describeCurrentTagConflict(
+      activeFarm.id,
+      { tagNumber: damNewFarmTag, officialId: null, tattoo: null },
+      dam.id,
+    ).then((message) => {
+      if (!cancelled) {
+        setDamTagWarning(message ?? '');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFarm, dam, damNewFarmTag]);
+
+  function updateKid(index: number, patch: Partial<FastKidRow>) {
     setKids((prev) => prev.map((kid, i) => (i === index ? { ...kid, ...patch } : kid)));
   }
 
@@ -161,6 +197,7 @@ export default function AddKiddingScreen() {
       return;
     }
     setErrorMessage('');
+    setPhotoNotice('');
     const prepared = prepareFastKidding({ damId: dam.id, kidDate, kids });
     if (!prepared.ok) {
       setErrorMessage(prepared.message);
@@ -176,7 +213,30 @@ export default function AddKiddingScreen() {
         weaningDays: activeFarm.weaningDays,
         weightUnit: activeFarm.weightUnit,
         damLabel,
+        damNewFarmTag: damNewFarmTag.trim() ? damNewFarmTag : null,
       });
+      let photoSaveFailed = false;
+      for (let index = 0; index < kids.length; index += 1) {
+        const photoUri = kids[index]?.photoUri;
+        const kidId = result.kidIds[index];
+        if (photoUri && kidId) {
+          try {
+            await queueGoatPhotoUpload({
+              farmId: activeFarm.id,
+              animalId: kidId,
+              localUri: photoUri,
+              online,
+            });
+          } catch {
+            photoSaveFailed = true;
+          }
+        }
+      }
+      if (photoSaveFailed) {
+        setPhotoNotice(
+          "Kidding saved. Photo not saved, add it from the kid's page.",
+        );
+      }
       setSaved(result);
       setUndoOpen(true);
     } catch (error) {
@@ -193,9 +253,12 @@ export default function AddKiddingScreen() {
     setErrorMessage('');
     setSaving(true);
     try {
+      const kidIds = saved.kidIds;
       await undoSavedFastKidding(saved.kiddingId);
+      await clearPendingGoatPhotos(kidIds);
       setSaved(null);
       setUndoOpen(false);
+      setPhotoNotice('');
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not undo kidding.');
     } finally {
@@ -237,6 +300,7 @@ export default function AddKiddingScreen() {
           )
         }>
         <FormMessage message={errorMessage} tone="error" />
+        <FormMessage message={photoNotice} tone="warning" />
 
         {saved ? (
           <View className="mb-4 rounded-[22px] bg-[#ddf0e4] px-4 py-4">
@@ -353,6 +417,25 @@ export default function AddKiddingScreen() {
               {formatDisplayDate(kidDate)}
             </Text>
 
+            <Text className="text-base font-bold text-ink mb-2">
+              Give mother a new farm tag{' '}
+              <Text className="font-medium text-gray-500">optional</Text>
+            </Text>
+            <TextInput
+              value={damNewFarmTag}
+              onChangeText={setDamNewFarmTag}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              placeholder="Leave blank to keep her current tag"
+              placeholderTextColor="#8a7b75"
+              className="min-h-[56px] rounded-[18px] border border-gray-300 bg-white px-4 py-3 text-xl text-ink mb-2"
+            />
+            {damTagWarning ? (
+              <FormMessage message={damTagWarning} tone="warning" />
+            ) : (
+              <View className="h-2 mb-2" />
+            )}
+
             {kids.map((kid, index) => (
               <View
                 key={`kid-${index}`}
@@ -455,7 +538,13 @@ export default function AddKiddingScreen() {
                   autoCorrect={false}
                   placeholder="Tag later"
                   placeholderTextColor="#8a7b75"
-                  className="min-h-[56px] rounded-[18px] border border-gray-300 bg-white px-4 py-3 text-xl text-ink"
+                  className="min-h-[56px] rounded-[18px] border border-gray-300 bg-white px-4 py-3 text-xl text-ink mb-1"
+                />
+
+                <GoatPhotoPicker
+                  uri={kid.photoUri}
+                  onChange={(photoUri) => updateKid(index, { photoUri })}
+                  disabled={saving}
                 />
               </View>
             ))}

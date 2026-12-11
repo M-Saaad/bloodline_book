@@ -37,6 +37,15 @@ const config: ExpoConfig = {
     '@react-native-community/datetimepicker',
     'expo-router',
     [
+      'expo-image-picker',
+      {
+        photosPermission:
+          'Bloodline Book uses photos to identify kids at kidding.',
+        cameraPermission:
+          'Bloodline Book uses the camera to photograph kids at kidding.',
+      },
+    ],
+    [
       'expo-splash-screen',
       {
         // Transparent logo on the same paper color as the first screen, so
