@@ -190,6 +190,7 @@ h2.big { font-size: clamp(32px, 4.4vw, 48px); font-weight: 700; margin-top: 10px
 .close a:focus-visible { outline-color: var(--paper); }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; }
 .price .amount { font-family: var(--display); font-weight: 700; font-size: clamp(56px, 8vw, 88px); line-height: 1; margin-top: 14px; }
+.price .amount + .amount { margin-top: 10px; }
 .price .amount small { font-family: var(--body); font-size: 20px; font-weight: 500; color: var(--blush); margin-left: 6px; }
 .pill { display: inline-block; font-family: var(--tag); letter-spacing: 1.4px; text-transform: uppercase; background: var(--paper); color: var(--barn-deep); border-radius: 999px; padding: 6px 16px; font-size: 17px; }
 .close h2 { font-size: 34px; font-weight: 700; }
@@ -411,8 +412,9 @@ footer a { color: #fbe3dd; }
   <div class="wrap two">
     <div class="price">
       <span class="pill">Free during early access</span>
-      <p class="amount">$80<small>a year after that</small></p>
-      <p>Join during early access and that price stays yours for as long as you subscribe. Joining the list costs nothing and needs no card.</p>
+      <p class="amount">Free<small>for herds up to 25 goats</small></p>
+      <p class="amount">$80<small>a year for herds above 25</small></p>
+      <p>Everything is free while we're in early access. Join during early access and that price stays yours for as long as you subscribe. Joining the list costs nothing and needs no card.</p>
       <a class="linkbtn" href="#join">Join the early list</a>
     </div>
     <div>
