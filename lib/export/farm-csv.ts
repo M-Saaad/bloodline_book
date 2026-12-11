@@ -233,15 +233,17 @@ export function breedingKiddingCsv(rows: Record<string, unknown>[]): string {
   return withUtf8Bom(rowsToCsv(BREEDING_COLUMNS, rows));
 }
 
-const HEALTH_COLUMNS = [
+export const HEALTH_COLUMNS = [
   'date',
   'goat_tag',
   'goat_name',
   'type',
   'treatment_or_product',
   'dose',
+  'famacha_score',
   'meat_withdrawal_end_date',
   'milk_withdrawal_end_date',
+  'notes',
 ] as const;
 
 function healthTreatmentLabel(record: HealthRecord): string {
@@ -286,8 +288,11 @@ export function buildHealthTreatmentRows(input: {
       type: record.kind,
       treatment_or_product: healthTreatmentLabel(record),
       dose: record.dosage ?? '',
+      famacha_score:
+        record.famachaScore != null ? record.famachaScore : '',
       meat_withdrawal_end_date: resolveMeatWithdrawalEnd(record),
       milk_withdrawal_end_date: resolveMilkWithdrawalEnd(record),
+      notes: record.notes ?? '',
     };
   });
 }

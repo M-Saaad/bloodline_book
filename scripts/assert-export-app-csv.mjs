@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 
 import { csvCell, rowsToCsv, UTF8_BOM, withUtf8Bom } from '@/lib/export/csv.ts';
 import {
+  HEALTH_COLUMNS,
   HERD_LIST_COLUMNS,
+  buildHealthTreatmentRows,
   buildHerdListRows,
+  healthTreatmentsCsv,
   herdListCsv,
 } from '@/lib/export/farm-csv.ts';
 
@@ -97,5 +100,39 @@ const boerRow = herdRows.find((row) => row.name === 'Buckaroo');
 assert.ok(boerRow);
 assert.equal(boerRow.breed, 'Boer');
 assert.equal(boerRow.sire_external_name, 'Outside buck');
+
+const healthRows = buildHealthTreatmentRows({
+  records: [
+    {
+      id: 'h1',
+      farmId: 'f1',
+      animalId: 'a1',
+      date: '2026-02-10',
+      kind: 'famacha',
+      famachaScore: 4,
+      productName: null,
+      dosage: null,
+      withdrawalDays: null,
+      meatWithdrawalDays: null,
+      milkWithdrawalDays: null,
+      route: null,
+      lotNumber: null,
+      notes: 'Eyelids pale',
+      createdAt: '2026-02-10T12:00:00.000Z',
+      updatedAt: '2026-02-10T12:00:00.000Z',
+    },
+  ],
+  animalsById: new Map([
+    ['a1', { id: 'a1', name: 'Daisy', tagNumber: 'T1' }],
+  ]),
+});
+
+const healthCsv = healthTreatmentsCsv(healthRows);
+const healthHeader = healthCsv.split('\n')[0].replace(UTF8_BOM, '');
+assert.equal(healthHeader, HEALTH_COLUMNS.join(','));
+assert.equal(healthRows[0].famacha_score, 4);
+assert.equal(healthRows[0].notes, 'Eyelids pale');
+assert.match(healthCsv, /famacha/);
+assert.match(healthCsv, /Eyelids pale/);
 
 console.log('assert-export-app-csv: ok');
