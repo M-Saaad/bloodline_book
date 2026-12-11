@@ -33,6 +33,7 @@ const BASE_MENU_ITEMS: MenuItem[] = [
   { title: 'Health log', route: '/(tabs)/more/health', symbol: '♡' },
   { title: 'Tasks', route: '/(tabs)/more/tasks', symbol: '✓' },
   { title: 'Papers', route: '/(tabs)/more/documents', symbol: '☰' },
+  { title: 'Export records', route: '/(tabs)/more/export', symbol: '↓' },
   { title: 'Settings', route: '/(tabs)/more/settings', symbol: '⋯' },
   ...(TEAM_INVITES_ENABLED
     ? [{ title: 'Team', route: '/(tabs)/more/team' as Href, symbol: '☰' }]
