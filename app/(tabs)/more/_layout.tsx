@@ -13,6 +13,7 @@ export default function MoreLayout() {
       <Stack.Screen name="help" options={{ title: 'Help' }} />
       <Stack.Screen name="team" options={{ title: 'Team' }} />
       <Stack.Screen name="changes-not-saved" options={{ title: 'Changes not saved' }} />
+      <Stack.Screen name="export" options={{ title: 'Export records' }} />
       <Stack.Screen name="documents" options={{ headerShown: false }} />
       <Stack.Screen name="tasks" options={{ headerShown: false }} />
       <Stack.Screen name="health" options={{ headerShown: false }} />
