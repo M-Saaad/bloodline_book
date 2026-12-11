@@ -1,4 +1,5 @@
-import { getAnimalsByFarm, getBreedsForFarm } from '@/lib/db/animals';
+import { getAnimalsByFarm } from '@/lib/db/animals';
+import { mapBreed } from '@/lib/db/mappers';
 import {
   getBreedingEventsForFarm,
   getKiddingEventsForFarm,
@@ -19,7 +20,7 @@ import {
   weightsCsv,
 } from '@/lib/export/farm-csv';
 import { powersync } from '@/lib/powersync/system';
-import type { Animal } from '@/lib/types/animals';
+import type { Animal, Breed } from '@/lib/types/animals';
 import type { KiddingEvent } from '@/lib/types/breeding';
 
 export type FarmExportKind =
@@ -28,6 +29,30 @@ export type FarmExportKind =
   | 'health-treatments'
   | 'weights'
   | 'transactions';
+
+async function loadBreedsByIdForAnimals(
+  animals: Animal[],
+): Promise<Map<string, Breed>> {
+  const ids = [
+    ...new Set(
+      animals
+        .map((animal) => animal.breedPrimaryId)
+        .filter((id): id is string => id != null && id !== ''),
+    ),
+  ];
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = await powersync.getAll<Record<string, unknown>>(
+    `SELECT * FROM breeds WHERE id IN (${placeholders})`,
+    ids,
+  );
+  return new Map(rows.map((row) => {
+    const breed = mapBreed(row);
+    return [breed.id, breed] as const;
+  }));
+}
 
 function animalsByIdMap(animals: Animal[]) {
   return new Map(
@@ -102,13 +127,11 @@ async function loadWeightLogExportRows(
 
 export async function buildFarmExportCsv(
   farmId: string,
-  farmSegment: 'dairy' | 'meat' | 'both',
   currency: string,
   kind: FarmExportKind,
 ): Promise<string> {
   const animals = await getAnimalsByFarm(farmId, 'all');
-  const breeds = await getBreedsForFarm(farmId, farmSegment);
-  const breedsById = new Map(breeds.map((breed) => [breed.id, breed]));
+  const breedsById = await loadBreedsByIdForAnimals(animals);
   const animalsById = animalsByIdMap(animals);
 
   switch (kind) {

@@ -37,7 +37,7 @@ const EXPORT_OPTIONS: ExportOption[] = [
     kind: 'health-treatments',
     title: 'Health treatments',
     description:
-      'Vaccinations, treatments, and deworming with dose and meat/milk withdrawal end dates.',
+      'Every health entry (FAMACHA, treatments, hoof trim, and more) with type, dose, and withdrawal end dates when applicable.',
   },
   {
     kind: 'weights',
@@ -66,7 +66,6 @@ export default function ExportRecordsScreen() {
     try {
       const csv = await buildFarmExportCsv(
         activeFarm.id,
-        activeFarm.segment,
         activeFarm.currency,
         kind,
       );

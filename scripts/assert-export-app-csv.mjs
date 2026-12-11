@@ -16,45 +16,64 @@ assert.equal(csvCell('line\nbreak'), '"line\nbreak"');
 const bomCsv = withUtf8Bom(rowsToCsv(['col'], [{ col: 'x' }]));
 assert.ok(bomCsv.startsWith(UTF8_BOM));
 
+const baseAnimal = {
+  officialId: null,
+  photoStoragePath: null,
+  breedPercentage: null,
+  sex: 'female',
+  status: 'active',
+  lifecycleStage: 'adult',
+  purpose: null,
+  litterId: null,
+  registrationBody: null,
+  registrationNumber: null,
+  tattoo: null,
+  color: null,
+  birthOrder: null,
+  purchasePrice: null,
+  soldPrice: null,
+  purchasedFromId: null,
+  outDate: null,
+  notes: null,
+  updatedAt: '2024-01-15T12:00:00.000Z',
+};
+
 const herdRows = buildHerdListRows({
   animals: [
     {
+      ...baseAnimal,
       id: 'a1',
       farmId: 'f1',
       name: 'Daisy',
       tagNumber: 'T1',
-      officialId: null,
-      photoStoragePath: null,
       breedPrimaryId: 'b1',
-      breedPercentage: null,
-      sex: 'female',
       dateOfBirth: '2024-03-01',
-      status: 'active',
-      lifecycleStage: 'adult',
-      purpose: null,
       damId: null,
       damExternalName: 'Outside dam',
       sireId: null,
       sireExternalName: null,
-      litterId: null,
-      registrationBody: null,
-      registrationNumber: null,
-      tattoo: null,
-      color: null,
-      birthOrder: null,
-      purchasePrice: null,
-      soldPrice: null,
-      purchasedFromId: null,
-      outDate: null,
-      notes: null,
       createdAt: '2024-01-15T12:00:00.000Z',
-      updatedAt: '2024-01-15T12:00:00.000Z',
+    },
+    {
+      ...baseAnimal,
+      id: 'a2',
+      farmId: 'f1',
+      name: 'Buckaroo',
+      tagNumber: 'T2',
+      breedPrimaryId: 'boer',
+      dateOfBirth: '2023-01-01',
+      damId: null,
+      damExternalName: null,
+      sireId: null,
+      sireExternalName: 'Outside buck',
+      createdAt: '2025-06-01T12:00:00.000Z',
     },
   ],
   breedsById: new Map([
+    ['b1', { id: 'b1', farmId: null, name: 'Nubian', segment: 'dairy' }],
     [
-      'b1',
-      { id: 'b1', farmId: 'f1', name: 'Nubian', segment: 'dairy' },
+      'boer',
+      { id: 'boer', farmId: null, name: 'Boer', segment: 'meat' },
     ],
   ]),
   animalsById: new Map(),
@@ -71,5 +90,12 @@ assert.ok(!/email/i.test(herdCsv));
 assert.match(herdCsv, /Daisy/);
 assert.match(herdCsv, /Outside dam/);
 assert.match(herdCsv, /120/);
+assert.match(herdCsv, /Boer/);
+assert.match(herdCsv, /Outside buck/);
+
+const boerRow = herdRows.find((row) => row.name === 'Buckaroo');
+assert.ok(boerRow);
+assert.equal(boerRow.breed, 'Boer');
+assert.equal(boerRow.sire_external_name, 'Outside buck');
 
 console.log('assert-export-app-csv: ok');

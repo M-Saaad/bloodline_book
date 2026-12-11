@@ -1,3 +1,4 @@
+import { resolveAnimalInDate } from '@/lib/export/animal-in-date';
 import {
   formatExportDate,
   rowsToCsv,
@@ -7,7 +8,7 @@ import { withdrawalClearDate } from '@/lib/domain/health';
 import type { Animal, Breed } from '@/lib/types/animals';
 import type { BreedingEvent, KiddingEvent } from '@/lib/types/breeding';
 import type { Transaction } from '@/lib/types/finances';
-import type { HealthRecord, HealthRecordKind } from '@/lib/types/health';
+import type { HealthRecord } from '@/lib/types/health';
 
 export const HERD_LIST_COLUMNS = [
   'tag',
@@ -21,18 +22,13 @@ export const HERD_LIST_COLUMNS = [
   'dam_external_name',
   'sire_tag',
   'sire_name',
+  'sire_external_name',
   'in_date',
   'out_date',
   'latest_weight',
   'latest_weight_unit',
   'latest_weight_date',
 ] as const;
-
-const HEALTH_TREATMENT_KINDS = new Set<HealthRecordKind>([
-  'vaccination',
-  'treatment',
-  'deworming',
-]);
 
 export type LatestWeight = {
   weightValue: number;
@@ -84,7 +80,9 @@ export function buildHerdListRows(input: {
     const dam = animal.damId
       ? animalTagName(animal.damId, input.animalsById)
       : { tag: '', name: '' };
-    const sire = animalTagName(animal.sireId, input.animalsById);
+    const sire = animal.sireId
+      ? animalTagName(animal.sireId, input.animalsById)
+      : { tag: '', name: '' };
     const latest = input.latestWeightByAnimalId.get(animal.id);
     return {
       tag: animal.tagNumber ?? '',
@@ -96,9 +94,12 @@ export function buildHerdListRows(input: {
       dam_tag: animal.damId ? dam.tag : '',
       dam_name: animal.damId ? dam.name : '',
       dam_external_name: animal.damId ? '' : (animal.damExternalName ?? ''),
-      sire_tag: sire.tag,
-      sire_name: sire.name,
-      in_date: formatExportDate(animal.createdAt),
+      sire_tag: animal.sireId ? sire.tag : '',
+      sire_name: animal.sireId ? sire.name : '',
+      sire_external_name: animal.sireId
+        ? ''
+        : (animal.sireExternalName ?? ''),
+      in_date: resolveAnimalInDate(animal),
       out_date: formatExportDate(animal.outDate),
       latest_weight: latest != null ? latest.weightValue : '',
       latest_weight_unit: latest?.weightUnit ?? '',
@@ -236,7 +237,7 @@ const HEALTH_COLUMNS = [
   'date',
   'goat_tag',
   'goat_name',
-  'kind',
+  'type',
   'treatment_or_product',
   'dose',
   'meat_withdrawal_end_date',
@@ -276,21 +277,19 @@ export function buildHealthTreatmentRows(input: {
   records: HealthRecord[];
   animalsById: Map<string, AnimalRef>;
 }): Record<string, unknown>[] {
-  return input.records
-    .filter((record) => HEALTH_TREATMENT_KINDS.has(record.kind))
-    .map((record) => {
-      const goat = animalTagName(record.animalId, input.animalsById);
-      return {
-        date: formatExportDate(record.date),
-        goat_tag: goat.tag,
-        goat_name: goat.name,
-        kind: record.kind,
-        treatment_or_product: healthTreatmentLabel(record),
-        dose: record.dosage ?? '',
-        meat_withdrawal_end_date: resolveMeatWithdrawalEnd(record),
-        milk_withdrawal_end_date: resolveMilkWithdrawalEnd(record),
-      };
-    });
+  return input.records.map((record) => {
+    const goat = animalTagName(record.animalId, input.animalsById);
+    return {
+      date: formatExportDate(record.date),
+      goat_tag: goat.tag,
+      goat_name: goat.name,
+      type: record.kind,
+      treatment_or_product: healthTreatmentLabel(record),
+      dose: record.dosage ?? '',
+      meat_withdrawal_end_date: resolveMeatWithdrawalEnd(record),
+      milk_withdrawal_end_date: resolveMilkWithdrawalEnd(record),
+    };
+  });
 }
 
 export function healthTreatmentsCsv(rows: Record<string, unknown>[]): string {
